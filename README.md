@@ -92,6 +92,16 @@ Known limits:
 - Workers open the file by path, so they need a shared disk, which Sail's single host gives for free. On GCP the file would live in a Cloud Storage bucket and each chunk would read its byte range.
 - If the same campaign and day appear in two different chunks, the chunk written last wins, which is not necessarily the later row in the file.
 
+## Try it with a million rows
+
+`spend:generate` writes a fake but plausible export: campaigns with their own budgets, costs per conversion and basket sizes, busier weekends and a Black Friday week. The default is a year of 3,000 campaigns, 1,095,000 rows in 79 MB.
+
+```bash
+make demo                                 # write storage/app/demo.csv and queue its import
+./vendor/bin/sail up -d --scale queue=4   # optional: four workers instead of one
+curl http://localhost/api/imports/1       # rows.imported climbs as chunks finish
+```
+
 ## API
 
 All endpoints return JSON. There is no authentication: this would run as an internal service behind the company's gateway.

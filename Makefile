@@ -2,7 +2,7 @@
 SAIL := ./vendor/bin/sail
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down test lint fix analyse ci worker
+.PHONY: help install up down test lint fix analyse ci worker demo
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -36,3 +36,7 @@ analyse: ## Static analysis (Larastan)
 	$(SAIL) bin phpstan analyse --memory-limit=1G
 
 ci: lint analyse test ## Run the same checks as CI
+
+demo: ## Write a 1.1M-row demo export and queue its import
+	$(SAIL) artisan spend:generate storage/app/demo.csv
+	$(SAIL) artisan spend:import storage/app/demo.csv
