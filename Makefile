@@ -2,7 +2,7 @@
 SAIL := ./vendor/bin/sail
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down test lint fix analyse ci
+.PHONY: help install up down test lint fix analyse ci worker
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -19,6 +19,9 @@ up: ## Start the containers
 
 down: ## Stop the containers
 	$(SAIL) down
+
+worker: ## Restart the queue worker, e.g. after changing a job
+	$(SAIL) restart queue
 
 test: ## Run the test suite against MySQL
 	$(SAIL) artisan test
