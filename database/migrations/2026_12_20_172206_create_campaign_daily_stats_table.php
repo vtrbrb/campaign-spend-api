@@ -9,8 +9,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('campaign_daily_stats', function (Blueprint $table) {
-            $table->foreignId('campaign_id')->constrained()->cascadeOnDelete();
             $table->date('date');
+            $table->foreignId('campaign_id')->constrained()->cascadeOnDelete();
             // Money is stored in cents: integer sums are exact on every database.
             $table->unsignedBigInteger('spend_cents');
             $table->unsignedInteger('conversions');
@@ -18,14 +18,14 @@ return new class extends Migration
             $table->timestamps();
 
             // One row per campaign per day, so re-importing a day overwrites its
-            // row. It is the primary key rather than a unique index next to an
-            // auto-increment id: with a surrogate id, an upsert of an existing
-            // row first inserts at the end of the id index and rolls back,
-            // leaving a gap lock that parallel import workers deadlock on.
-            $table->primary(['campaign_id', 'date']);
+            // row. Being the primary key, it also makes InnoDB store the rows in
+            // date order: the date range every report filters on is one
+            // contiguous read. (A unique index beside an auto-increment id made
+            // parallel import workers deadlock; the README has the details.)
+            $table->primary(['date', 'campaign_id']);
 
-            // Date-range reports across all campaigns.
-            $table->index('date');
+            // The foreign key, and one campaign's history.
+            $table->index('campaign_id');
         });
     }
 

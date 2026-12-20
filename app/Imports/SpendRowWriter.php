@@ -96,9 +96,9 @@ class SpendRowWriter
         }
 
         // In primary key order, so parallel workers lock shared rows in the same order.
-        usort($stats, fn (array $a, array $b) => [$a['campaign_id'], $a['date']] <=> [$b['campaign_id'], $b['date']]);
+        usort($stats, fn (array $a, array $b) => [$a['date'], $a['campaign_id']] <=> [$b['date'], $b['campaign_id']]);
 
-        CampaignDailyStat::upsert($stats, uniqueBy: ['campaign_id', 'date'], update: ['spend_cents', 'conversions', 'revenue_cents']);
+        CampaignDailyStat::upsert($stats, uniqueBy: ['date', 'campaign_id'], update: ['spend_cents', 'conversions', 'revenue_cents']);
     }
 
     /**

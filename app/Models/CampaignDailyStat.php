@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One campaign's spend, conversions and revenue on one day.
  *
- * The primary key is (campaign_id, date), which Eloquent can't address as one
+ * The primary key is (date, campaign_id), which Eloquent can't address as one
  * key: the import writes these rows with upsert() and the reports read them
  * with aggregate queries.
  */
