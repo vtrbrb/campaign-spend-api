@@ -30,6 +30,6 @@ fix: ## Fix code style (Pint)
 	$(SAIL) bin pint
 
 analyse: ## Static analysis (Larastan)
-	$(SAIL) bin phpstan analyse
+	$(SAIL) bin phpstan analyse --memory-limit=1G
 
 ci: lint analyse test ## Run the same checks as CI
