@@ -27,3 +27,8 @@ it('reads chunks back by byte offset, numbering rows like a spreadsheet', functi
             [5 => ['2026-11-03', "tiktok\nline break"], 6 => ['2026-11-04', 'google']],
         ]);
 });
+
+it('says which file is missing instead of passing on the fopen warning', function () {
+    expect(fn () => CsvFile::open('/tmp/does-not-exist.csv'))
+        ->toThrow(RuntimeException::class, 'The import file does-not-exist.csv is missing or unreadable.');
+});

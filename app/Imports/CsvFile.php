@@ -22,10 +22,13 @@ final class CsvFile
 
     public static function open(string $path): self
     {
-        $handle = fopen($path, 'rb');
+        // Checked before fopen(): its warning reads "No such file or directory",
+        // which Laravel's queue worker mistakes for a lost database connection,
+        // and it stops.
+        $handle = is_file($path) && is_readable($path) ? fopen($path, 'rb') : false;
 
         if ($handle === false) {
-            throw new RuntimeException("Cannot open CSV file {$path}.");
+            throw new RuntimeException('The import file '.basename($path).' is missing or unreadable.');
         }
 
         return new self($handle);
