@@ -27,3 +27,18 @@ The API is served at http://localhost.
 | Code style | Laravel Pint | `make lint` (`make fix` to apply) |
 | Static analysis | Larastan, level 8 | `make analyse` |
 | Tests | Pest, on MySQL 8.4 | `make test` |
+
+## Data model
+
+| Table | One row per | Columns |
+| --- | --- | --- |
+| `campaigns` | campaign on a channel | `channel` (google, meta, tiktok), `external_id` (the platform's campaign id), `name` |
+| `campaign_daily_stats` | campaign per day | `campaign_id`, `date`, `spend_cents`, `conversions`, `revenue_cents` |
+
+Each index exists for a specific write or query:
+
+- **`campaigns (channel, external_id)`, unique.** A platform's campaign id is only unique within that platform. The import upserts campaigns on this key, and filters by channel use its leading column.
+- **`campaign_daily_stats (campaign_id, date)`, unique.** One row per campaign per day, so importing a day again overwrites the row instead of duplicating it. It also serves one campaign's date range.
+- **`campaign_daily_stats (date)`.** Date-range reports across all campaigns.
+
+Money is stored as integer cents, so sums are exact on every database.

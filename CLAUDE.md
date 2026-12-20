@@ -8,6 +8,11 @@ Laravel 13 API that imports ad-spend CSV exports (Google, Meta, TikTok) and repo
 - A branch is ready for review when `make ci` is green: Pint, Larastan (level 8) and Pest, the same checks GitHub Actions runs.
 - One concern per branch and pull request, described with `.github/pull_request_template.md`. The README section for the feature changes in the same PR.
 
+## Conventions
+
+- Money is integer cents in `*_cents` columns; euros appear only in API output.
+- `campaign_daily_stats.date` stays an uncast `Y-m-d` string (the model says why).
+
 ## Without Docker
 
 The suite also runs on in-memory SQLite: `DB_CONNECTION=sqlite DB_DATABASE=:memory: vendor/bin/pest`. MySQL 8.4 is what ships and what CI uses, so SQL that passes on SQLite still has to pass there.
