@@ -9,7 +9,6 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('campaign_daily_stats', function (Blueprint $table) {
-            $table->id();
             $table->foreignId('campaign_id')->constrained()->cascadeOnDelete();
             $table->date('date');
             // Money is stored in cents: integer sums are exact on every database.
@@ -18,10 +17,12 @@ return new class extends Migration
             $table->unsignedBigInteger('revenue_cents');
             $table->timestamps();
 
-            // One row per campaign per day. Re-importing a day overwrites this row
-            // instead of adding a second one, and the index also serves
-            // per-campaign date ranges.
-            $table->unique(['campaign_id', 'date']);
+            // One row per campaign per day, so re-importing a day overwrites its
+            // row. It is the primary key rather than a unique index next to an
+            // auto-increment id: with a surrogate id, an upsert of an existing
+            // row first inserts at the end of the id index and rolls back,
+            // leaving a gap lock that parallel import workers deadlock on.
+            $table->primary(['campaign_id', 'date']);
 
             // Date-range reports across all campaigns.
             $table->index('date');

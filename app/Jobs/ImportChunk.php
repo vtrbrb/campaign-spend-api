@@ -19,9 +19,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Imports one chunk of a spend CSV.
  *
- * The valid rows, the rejected-row details and the import's counters are
- * written in one transaction. A failed attempt therefore leaves nothing
- * behind, and its retry starts clean.
+ * The daily stats, the import's counters and the rejected-row details are
+ * written in one transaction, so a failed attempt counts nothing and its
+ * retry starts clean. Only new campaigns are created before that, and a
+ * retry simply finds them.
  */
 #[Tries(3)]
 #[Backoff(10, 60)]
@@ -61,15 +62,20 @@ class ImportChunk implements ShouldQueue
             }
         }
 
-        DB::transaction(function () use ($writer, $valid, $rejected) {
-            $writer->write($valid);
+        $campaignIds = $writer->campaignIds($valid);
 
-            ImportRowError::insert(array_slice($rejected, 0, self::MAX_RECORDED_ERRORS));
+        DB::transaction(function () use ($writer, $valid, $campaignIds, $rejected) {
+            $writer->writeStats($valid, $campaignIds);
 
+            // Counters before rejected rows: each rejected row's foreign key takes
+            // a shared lock on the import, and two chunks holding one each while
+            // waiting to update the counters would deadlock.
             $this->import->incrementEach([
                 'rows_imported' => count($valid),
                 'rows_rejected' => count($rejected),
             ]);
+
+            ImportRowError::insert(array_slice($rejected, 0, self::MAX_RECORDED_ERRORS));
         }, attempts: 3);
     }
 }

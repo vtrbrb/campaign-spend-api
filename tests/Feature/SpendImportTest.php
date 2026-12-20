@@ -62,6 +62,14 @@ it('can be re-run: the same rows are updated, never duplicated', function () {
     $this->assertDatabaseHas('campaign_daily_stats', ['date' => '2026-11-01', 'conversions' => 4, 'revenue_cents' => 39000]);
 });
 
+it('renames a campaign when a later export uses a new name', function () {
+    $this->artisan('spend:import', ['file' => spendExport('2026-11-01,meta,m-1,Retargeting DE,80.50,2,190.00')]);
+    $this->artisan('spend:import', ['file' => spendExport('2026-11-02,meta,m-1,Retargeting DACH,60.00,1,95.00')]);
+
+    expect(Campaign::sole()->name)->toBe('Retargeting DACH');
+    $this->assertDatabaseCount('campaign_daily_stats', 2);
+});
+
 it('rejects invalid rows with their row number and imports the rest', function () {
     $this->artisan('spend:import', ['file' => spendExport(
         '2026-11-01,google,g-1,Brand DE,100.00,4,450.00',
