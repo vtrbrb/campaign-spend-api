@@ -1,47 +1,13 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Campaign Spend API
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Laravel 13 API that imports ad-spend CSV exports (Google, Meta, TikTok) and reports spend, CPA and ROAS. It runs in Docker through Sail; `make help` lists the commands.
 
-## Prerequisites
+## Workflow
 
-Verify that PHP and Composer are available:
+- Every behaviour change ships with a Pest test: feature tests in `tests/Feature` drive the HTTP API, the queue or an artisan command; `tests/Unit` holds pure logic.
+- A branch is ready for review when `make ci` is green: Pint, Larastan (level 8) and Pest, the same checks GitHub Actions runs.
+- One concern per branch and pull request, described with `.github/pull_request_template.md`. The README section for the feature changes in the same PR.
 
-```sh
-php -v
-composer -V
-```
+## Without Docker
 
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
-
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+The suite also runs on in-memory SQLite: `DB_CONNECTION=sqlite DB_DATABASE=:memory: vendor/bin/pest`. MySQL 8.4 is what ships and what CI uses, so SQL that passes on SQLite still has to pass there.
