@@ -79,3 +79,21 @@ jobs:
 
       - name: Pest
         run: php artisan test
+
+  sail:
+    name: Docker setup (make install, make test)
+    runs-on: ubuntu-latest
+
+    # The README's quick start, run as written: Docker is the only dependency.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: make install
+        run: make install
+
+      - name: make test
+        run: make test
+
+      - name: Containers on failure
+        if: failure()
+        run: ./vendor/bin/sail ps && ./vendor/bin/sail logs --tail=50

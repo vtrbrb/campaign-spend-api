@@ -28,6 +28,8 @@ The API is served at http://localhost.
 | Static analysis | Larastan, level 8 | `make analyse` |
 | Tests | Pest, on MySQL 8.4 | `make test` |
 
+A third CI job runs the quick start as written, `make install` then `make test`, on a clean machine with nothing but Docker.
+
 ## Data model
 
 | Table | One row per | Columns |
