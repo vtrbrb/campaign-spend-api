@@ -4,14 +4,20 @@ namespace App\Models;
 
 use Database\Factories\CampaignDailyStatFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One campaign's spend, conversions and revenue on one day.
+ *
+ * The primary key is (date, campaign_id), which Eloquent can't address as one
+ * key: the import writes these rows with upsert() and the reports read them
+ * with aggregate queries.
  */
 #[Fillable(['campaign_id', 'date', 'spend_cents', 'conversions', 'revenue_cents'])]
+#[Table(key: false)]
 class CampaignDailyStat extends Model
 {
     /** @use HasFactory<CampaignDailyStatFactory> */

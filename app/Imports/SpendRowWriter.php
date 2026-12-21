@@ -5,27 +5,81 @@ namespace App\Imports;
 use App\Models\Campaign;
 use App\Models\CampaignDailyStat;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
+use Throwable;
 
 /**
- * Writes parsed rows with three statements per chunk, however many rows it
- * holds: upsert the campaigns, look up their ids, upsert the daily stats.
+ * Writes parsed rows in a handful of statements per chunk, however many rows
+ * it holds.
  *
- * Upserts make the import idempotent: a campaign's day that already exists
- * is overwritten, so importing a file again, or an export with restated
- * numbers, never duplicates anything.
+ * Built for several workers importing chunks of one file at the same time:
+ * campaigns already in the database are only read, never written, and the
+ * daily stats are upserted on their primary key in key order.
  */
 class SpendRowWriter
 {
     /**
+     * The ids of the rows' campaigns. Creates the missing ones, renames the
+     * ones whose name changed.
+     *
+     * Call it outside a transaction. Every statement then sees the campaigns
+     * other workers have just committed, and existing campaigns, which after
+     * a file's first day are all of them, stay unlocked. Two workers creating
+     * the same new campaign at the same moment can still deadlock; the loser
+     * retries and finds the campaign.
+     *
      * @param  list<SpendRow>  $rows
+     * @return array<string, int> campaign ids, keyed by SpendRow::campaignKey()
      */
-    public function write(array $rows): void
+    public function campaignIds(array $rows): array
+    {
+        $wanted = [];
+        foreach ($rows as $row) {
+            $wanted[$row->campaignKey()] = $row;
+        }
+
+        if ($wanted === []) {
+            return [];
+        }
+
+        return retry(3, function () use ($wanted) {
+            $campaigns = $this->find($wanted);
+
+            if ($missing = array_diff_key($wanted, $campaigns)) {
+                ksort($missing);
+                Campaign::insertOrIgnore(array_values(array_map(fn (SpendRow $row) => [
+                    'channel' => $row->channel->value,
+                    'external_id' => $row->campaignId,
+                    'name' => $row->campaignName,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ], $missing)));
+
+                $campaigns += $this->find($missing);
+            }
+
+            foreach ($wanted as $key => $row) {
+                if ($campaigns[$key]->name !== $row->campaignName) {
+                    $campaigns[$key]->update(['name' => $row->campaignName]);
+                }
+            }
+
+            return array_map(fn (Campaign $campaign) => $campaign->id, $campaigns);
+        }, sleepMilliseconds: 50, when: fn (Throwable $e) => $e instanceof QueryException && $e->getCode() === '40001');
+    }
+
+    /**
+     * Upserts the rows' daily stats. Importing a day again overwrites it, so
+     * re-running a file, or importing restated numbers, never duplicates.
+     *
+     * @param  list<SpendRow>  $rows
+     * @param  array<string, int>  $campaignIds  from campaignIds()
+     */
+    public function writeStats(array $rows, array $campaignIds): void
     {
         if ($rows === []) {
             return;
         }
-
-        $campaignIds = $this->upsertCampaigns($rows);
 
         $stats = [];
         foreach ($rows as $row) {
@@ -41,56 +95,28 @@ class SpendRowWriter
             ];
         }
 
-        CampaignDailyStat::upsert(
-            $this->inKeyOrder($stats),
-            uniqueBy: ['campaign_id', 'date'],
-            update: ['spend_cents', 'conversions', 'revenue_cents'],
-        );
+        // In primary key order, so parallel workers lock shared rows in the same order.
+        usort($stats, fn (array $a, array $b) => [$a['date'], $a['campaign_id']] <=> [$b['date'], $b['campaign_id']]);
+
+        CampaignDailyStat::upsert($stats, uniqueBy: ['date', 'campaign_id'], update: ['spend_cents', 'conversions', 'revenue_cents']);
     }
 
     /**
-     * @param  list<SpendRow>  $rows
-     * @return array<string, int> campaign ids, keyed by SpendRow::campaignKey()
+     * @param  array<string, SpendRow>  $rows  keyed by SpendRow::campaignKey()
+     * @return array<string, Campaign> keyed the same way
      */
-    private function upsertCampaigns(array $rows): array
+    private function find(array $rows): array
     {
-        $campaigns = [];
-        foreach ($rows as $row) {
-            $campaigns[$row->campaignKey()] = [
-                'channel' => $row->channel->value,
-                'external_id' => $row->campaignId,
-                'name' => $row->campaignName,
-            ];
-        }
-
-        Campaign::upsert($this->inKeyOrder($campaigns), uniqueBy: ['channel', 'external_id'], update: ['name']);
-
         return Campaign::query()
-            ->where(function (Builder $query) use ($campaigns) {
-                foreach (collect($campaigns)->groupBy('channel') as $channel => $group) {
+            ->where(function (Builder $query) use ($rows) {
+                foreach (collect($rows)->groupBy(fn (SpendRow $row) => $row->channel->value) as $channel => $group) {
                     $query->orWhere(fn (Builder $query) => $query
                         ->where('channel', $channel)
-                        ->whereIn('external_id', $group->pluck('external_id')));
+                        ->whereIn('external_id', $group->map(fn (SpendRow $row) => $row->campaignId)));
                 }
             })
-            ->get(['id', 'channel', 'external_id'])
-            ->mapWithKeys(fn (Campaign $campaign) => [
-                "{$campaign->channel->value}|{$campaign->external_id}" => $campaign->id,
-            ])
+            ->get(['id', 'channel', 'external_id', 'name'])
+            ->keyBy(fn (Campaign $campaign) => "{$campaign->channel->value}|{$campaign->external_id}")
             ->all();
-    }
-
-    /**
-     * Rows sorted by their unique key. Workers importing chunks in parallel then
-     * lock the rows they share in the same order, which avoids deadlocks.
-     *
-     * @param  array<string, array<string, mixed>>  $rows
-     * @return list<array<string, mixed>>
-     */
-    private function inKeyOrder(array $rows): array
-    {
-        ksort($rows);
-
-        return array_values($rows);
     }
 }

@@ -33,15 +33,15 @@ The API is served at http://localhost.
 | Table | One row per | Columns |
 | --- | --- | --- |
 | `campaigns` | campaign on a channel | `channel` (google, meta, tiktok), `external_id` (the platform's campaign id), `name` |
-| `campaign_daily_stats` | campaign per day | `campaign_id`, `date`, `spend_cents`, `conversions`, `revenue_cents` |
+| `campaign_daily_stats` | campaign per day | `date`, `campaign_id`, `spend_cents`, `conversions`, `revenue_cents` |
 
-Each index exists for a specific write or query:
+Each key exists for a specific write or query:
 
-- **`campaigns (channel, external_id)`, unique.** A platform's campaign id is only unique within that platform. The import upserts campaigns on this key, and filters by channel use its leading column.
-- **`campaign_daily_stats (campaign_id, date)`, unique.** One row per campaign per day, so importing a day again overwrites the row instead of duplicating it. It also serves one campaign's date range.
-- **`campaign_daily_stats (date)`.** Date-range reports across all campaigns.
+- **`campaigns (channel, external_id)`, unique.** A platform's campaign id is only unique within that platform. The import finds and creates campaigns by this key, and filters by channel use its leading column.
+- **`campaign_daily_stats` primary key `(date, campaign_id)`.** One row per campaign per day, so importing a day again overwrites the row instead of duplicating it. As the primary key it also decides how InnoDB stores the rows: in date order, so the date range every report filters on is one contiguous read.
+- **`campaign_daily_stats (campaign_id)`.** The foreign key, and one campaign's history.
 
-Money is stored as integer cents, so sums are exact on every database.
+The daily stats have no auto-increment id: the [load test](#what-the-load-test-found) shows why. Money is stored as integer cents, so sums are exact on every database.
 
 ## CSV format
 
@@ -83,7 +83,8 @@ How it handles a very large file:
 - **Chunked by byte offset.** One job reads the file once and notes where every 1,000th row starts. Each chunk job seeks straight to its offset, so the queued jobs are tiny (a few numbers each) and as many workers as you start can import chunks in parallel.
 - **Tracked by a job batch.** All chunk jobs belong to one Laravel job batch. When the last one finishes the import is marked `completed`; if one fails for good, `failed`.
 - **Safe to re-run.** Rows are upserted on their unique keys, so importing the same file twice changes nothing, and an export with restated numbers updates the days in place. Ad platforms keep attributing conversions to a click for days afterwards (Meta's default is a 7-day click window), so re-importing overlapping date ranges is the normal case.
-- **Clean retries.** A chunk writes its rows, its rejected rows and the import's counters in one transaction, so a failed attempt leaves nothing behind. Chunk jobs get three attempts with backoff. Rows are written in key order, which keeps parallel workers from deadlocking on shared rows, and a deadlock that happens anyway retries the transaction.
+- **Clean retries.** A chunk writes its daily stats, its rejected rows and the import's counters in one transaction, so a failed attempt counts nothing and its retry starts clean. Chunk jobs get three attempts with backoff.
+- **Parallel workers don't block each other.** Campaigns are only written when they are new or renamed, and daily stats are upserted on their primary key in key order. Four workers import the demo file with no deadlocks ([numbers below](#what-the-load-test-found)).
 - **Bad rows don't stop the file.** A row that breaks the format is skipped and recorded with its row number and reason (the first 10 per chunk); the rest of the file is imported.
 
 Known limits:
@@ -101,6 +102,31 @@ make demo                                 # write storage/app/demo.csv and queue
 ./vendor/bin/sail up -d --scale queue=4   # optional: four workers instead of one
 curl http://localhost/api/imports/1       # rows.imported climbs as chunks finish
 ```
+
+### What the load test found
+
+Measured outside Docker on an Apple M4 laptop (PHP 8.6, MySQL 8.4, database queue), importing the 1,095,000-row demo file:
+
+| Version | 1 worker | 4 workers |
+| --- | --- | --- |
+| Auto-increment ids with unique keys beside them | not measured | 38 s, 124 attempts failed on deadlocks, 29 chunks still waiting to retry |
+| `(campaign_id, date)` primary key, campaigns written only when new | 44 s | 14 s, no deadlocks |
+| `(date, campaign_id)` primary key | 35 s | 14 s, no deadlocks |
+
+The first version deadlocked because of how InnoDB runs an upsert on a table with an auto-increment id and a separate unique key. It first inserts the row at the end of the id index, finds the duplicate, rolls the insert back and keeps a gap lock at the end of that index, which every parallel upsert then waits on. `SHOW ENGINE INNODB STATUS` showed two workers each holding that gap and waiting for the other's. Natural primary keys, campaigns written only when they change, and updating the import's counters before recording rejected rows fixed it.
+
+Re-importing the same file (every row already there) also takes 14 s with four workers and leaves exactly 1,095,000 rows. A copy with a rejected row every 37 lines imports in 14 s too, with 29,594 rows rejected and counted. Worker memory stays around 60 MB throughout.
+
+Putting `date` first in the key then roughly halved the report times, because a date range became one contiguous read (response times through `php artisan serve`):
+
+| Report, on the full demo data | `(campaign_id, date)` | `(date, campaign_id)` |
+| --- | --- | --- |
+| One month, by channel | 0.30 s | 0.15 s |
+| One month, one channel, by day | 0.11 s | 0.06 s |
+| One month, top 5 campaigns by ROAS | 0.47 s | 0.28 s |
+| A whole year, by channel | 0.92 s | 1.72 s |
+
+The whole-year report got slower: it now looks up a campaign for each of the 1.1 million rows. If year-long ranges mattered, a monthly rollup table would be the next step.
 
 ## API
 
