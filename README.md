@@ -61,11 +61,13 @@ Files are UTF-8, comma-separated, quoted the RFC 4180 way. Excel's byte order ma
 
 ## Importing a CSV
 
+Upload it through the API (below), or, for files bigger than the 100 MB upload limit, put the file in the project folder and run:
+
 ```bash
 ./vendor/bin/sail artisan spend:import storage/app/export.csv
 ```
 
-The import runs on the queue: `make up` starts a worker container next to the app.
+Either way the import runs on the queue: `make up` starts a worker container next to the app.
 
 ```mermaid
 flowchart LR
@@ -89,3 +91,57 @@ Known limits:
 - If a worker dies after a chunk commits but before the queue marks the job done, the chunk runs again. The data stays correct thanks to the upserts, but the import's counters count that chunk twice. Recording finished chunks in their own table would close that gap.
 - Workers open the file by path, so they need a shared disk, which Sail's single host gives for free. On GCP the file would live in a Cloud Storage bucket and each chunk would read its byte range.
 - If the same campaign and day appear in two different chunks, the chunk written last wins, which is not necessarily the later row in the file.
+
+## API
+
+All endpoints return JSON. There is no authentication: this would run as an internal service behind the company's gateway.
+
+### `POST /api/imports`
+
+Upload an export as multipart form data (field `file`, a CSV of up to 100 MB). The import is queued, so the answer is `202 Accepted` with a `Location` to poll:
+
+```bash
+curl -i -F file=@november.csv http://localhost/api/imports
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: http://localhost/api/imports/1
+```
+
+```json
+{
+  "data": {
+    "id": 1,
+    "file": "november.csv",
+    "status": "pending",
+    "rows": { "total": null, "imported": 0, "rejected": 0 },
+    "failure_reason": null,
+    "started_at": null,
+    "finished_at": null,
+    "links": { "self": "http://localhost/api/imports/1" }
+  }
+}
+```
+
+### `GET /api/imports/{id}`
+
+The import's status (`pending`, `processing`, `completed` or `failed`), its row counts and the first 20 rejected rows:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "file": "november.csv",
+    "status": "completed",
+    "rows": { "total": 3, "imported": 2, "rejected": 1 },
+    "rejected_rows": [
+      { "row": 4, "message": "channel \"bing\" is not one of google, meta, tiktok" }
+    ],
+    "failure_reason": null,
+    "started_at": "2026-12-20T17:34:00.000000Z",
+    "finished_at": "2026-12-20T17:34:00.000000Z",
+    "links": { "self": "http://localhost/api/imports/1" }
+  }
+}
+```
