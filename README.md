@@ -18,6 +18,17 @@ make help      # every target
 
 The API is served at http://localhost.
 
+## A tour of the code
+
+| Where | What |
+| --- | --- |
+| [`app/Imports/CsvFile.php`](app/Imports/CsvFile.php) | Streams a CSV and splits it into byte-offset chunks |
+| [`app/Imports/SpendRowParser.php`](app/Imports/SpendRowParser.php) | Validates one row; money becomes cents without passing through a float |
+| [`app/Jobs/`](app/Jobs) | The queued pipeline: split the file, then import each chunk |
+| [`app/Imports/SpendRowWriter.php`](app/Imports/SpendRowWriter.php) | Idempotent writes that parallel workers can run side by side |
+| [`app/Reports/SpendReport.php`](app/Reports/SpendReport.php) | The SQL behind every report |
+| [`tests/`](tests) | Pest: unit tests for parsing, feature tests for each endpoint, the queue and the commands |
+
 ## Development
 
 `make ci` runs the same checks as GitHub Actions:
@@ -246,3 +257,35 @@ curl 'http://localhost/api/reports/campaigns?from=2026-11-01&to=2026-11-02&sort=
   }
 }
 ```
+
+## Assumptions and next steps
+
+- **One currency.** Every amount is in euros: the export is assumed to be in the ad accounts' currency. Several currencies would need exchange rates and a conversion at import time.
+- **Whole conversions.** Google Ads can report fractional conversions under data-driven attribution; here they are whole numbers.
+- **No authentication.** An internal service like this would sit behind the company's gateway or identity-aware proxy. Otherwise, Laravel Sanctum tokens would be the next step.
+- **Local file storage.** Import files live on a disk the workers share. On GCP they would go to a Cloud Storage bucket, and each chunk would read its byte range from there.
+- **Empty days are left out** of the daily report rather than filled with zeros.
+- **Next:** a monthly rollup table for year-long reports, a record of finished chunks so a crashed worker can't double-count, and a cleanup of old import files.
+
+## How I built this with Claude Code
+
+I built this with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent, in the workflow the job posting describes: small pull requests, each with its tests, checked by CI and merged once green.
+
+- **I wrote the brief:** the domain (marketing spend across Google, Meta and TikTok), the must-haves (REST endpoints, indexed migrations, totals in SQL, a queued chunked import that is safe to re-run, Pest, Sail, Make, GitHub Actions) and a time box of a day or two.
+- **Claude Code planned it as pull requests:** tooling and CI first, so every later change is checked, then one feature per PR, each with its tests and its part of this README.
+- **[`CLAUDE.md`](CLAUDE.md) is the agent's project memory:** the conventions the code doesn't spell out (money in cents, ratios from totals, imports that are safe to run in parallel), grown PR by PR.
+- **Real infrastructure, not just green tests.** Besides the suite on SQLite and MySQL, imports ran through real queue workers against MySQL. That surfaced two problems no test had caught: Laravel's worker mistaking a missing file for a lost database connection, and parallel workers deadlocking. Each was diagnosed from the evidence (InnoDB's deadlock report, EXPLAIN), fixed in its own commit, and measured.
+- Commits made this way carry a `Co-Authored-By: Claude` trailer.
+
+## The history, pull request by pull request
+
+1. [CI: Pint, Larastan and Pest on every pull request](https://github.com/vtrbrb/campaign-spend-api/pull/1)
+2. [Trim the skeleton to an API-only app](https://github.com/vtrbrb/campaign-spend-api/pull/2)
+3. [Schema: campaigns and their daily stats](https://github.com/vtrbrb/campaign-spend-api/pull/3)
+4. [Stream and validate CSV exports](https://github.com/vtrbrb/campaign-spend-api/pull/4)
+5. [A queued, chunked import you can safely re-run](https://github.com/vtrbrb/campaign-spend-api/pull/5)
+6. [API: upload an export and follow its import](https://github.com/vtrbrb/campaign-spend-api/pull/6)
+7. [Reports: spend, CPA and ROAS by channel, day and campaign](https://github.com/vtrbrb/campaign-spend-api/pull/7)
+8. [Generate a million-row demo export](https://github.com/vtrbrb/campaign-spend-api/pull/8)
+9. [Fix deadlocks between parallel import workers](https://github.com/vtrbrb/campaign-spend-api/pull/9)
+10. [CI: run the Docker quick start end to end](https://github.com/vtrbrb/campaign-spend-api/pull/10)
