@@ -7,3 +7,7 @@ parameters:
         - app/
         - database/
         - routes/
+
+    # Read the casts() method body, so cast attributes get their real types
+    # (enums, dates) instead of the strings the migrations declare.
+    parseModelCastsMethod: true

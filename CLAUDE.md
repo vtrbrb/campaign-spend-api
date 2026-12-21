@@ -12,7 +12,10 @@ Laravel 13 API that imports ad-spend CSV exports (Google, Meta, TikTok) and repo
 
 - Money is integer cents in `*_cents` columns; euros appear only in API output.
 - `campaign_daily_stats.date` stays an uncast `Y-m-d` string (the model says why).
+- Imports stay idempotent: every write is an upsert on a unique key, so a re-run or a retried chunk converges on the file's values.
 
 ## Without Docker
 
 The suite also runs on in-memory SQLite: `DB_CONNECTION=sqlite DB_DATABASE=:memory: vendor/bin/pest`. MySQL 8.4 is what ships and what CI uses, so SQL that passes on SQLite still has to pass there.
+
+Outside Docker, Larastan needs `--memory-limit=1G`: Homebrew's PHP caps the CLI at 128 MB.

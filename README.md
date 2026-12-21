@@ -58,3 +58,34 @@ One row per campaign per day. Column order doesn't matter and extra columns are 
 | `revenue` | `4890.10` | euros, same format as `spend` |
 
 Files are UTF-8, comma-separated, quoted the RFC 4180 way. Excel's byte order mark and Windows line endings are fine. A row that breaks a rule is reported with its row number (the header is row 1, as in a spreadsheet) and the reason.
+
+## Importing a CSV
+
+```bash
+./vendor/bin/sail artisan spend:import storage/app/export.csv
+```
+
+The import runs on the queue: `make up` starts a worker container next to the app.
+
+```mermaid
+flowchart LR
+    A["spend:import"] -->|"store the file, record the import"| B["job batch"]
+    B --> C["SplitImportIntoChunks<br/>one pass, a byte offset every 1,000 rows"]
+    C -->|"adds"| D["ImportChunk × N<br/>seek, parse, upsert"]
+    D -->|"last chunk done"| E["import completed"]
+```
+
+How it handles a very large file:
+
+- **Streamed, never loaded.** `CsvFile` reads one record at a time, so memory stays flat whether the file has a hundred rows or ten million.
+- **Chunked by byte offset.** One job reads the file once and notes where every 1,000th row starts. Each chunk job seeks straight to its offset, so the queued jobs are tiny (a few numbers each) and as many workers as you start can import chunks in parallel.
+- **Tracked by a job batch.** All chunk jobs belong to one Laravel job batch. When the last one finishes the import is marked `completed`; if one fails for good, `failed`.
+- **Safe to re-run.** Rows are upserted on their unique keys, so importing the same file twice changes nothing, and an export with restated numbers updates the days in place. Ad platforms keep attributing conversions to a click for days afterwards (Meta's default is a 7-day click window), so re-importing overlapping date ranges is the normal case.
+- **Clean retries.** A chunk writes its rows, its rejected rows and the import's counters in one transaction, so a failed attempt leaves nothing behind. Chunk jobs get three attempts with backoff. Rows are written in key order, which keeps parallel workers from deadlocking on shared rows, and a deadlock that happens anyway retries the transaction.
+- **Bad rows don't stop the file.** A row that breaks the format is skipped and recorded with its row number and reason (the first 10 per chunk); the rest of the file is imported.
+
+Known limits:
+
+- If a worker dies after a chunk commits but before the queue marks the job done, the chunk runs again. The data stays correct thanks to the upserts, but the import's counters count that chunk twice. Recording finished chunks in their own table would close that gap.
+- Workers open the file by path, so they need a shared disk, which Sail's single host gives for free. On GCP the file would live in a Cloud Storage bucket and each chunk would read its byte range.
+- If the same campaign and day appear in two different chunks, the chunk written last wins, which is not necessarily the later row in the file.
