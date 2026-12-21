@@ -13,6 +13,7 @@ Laravel 13 API that imports ad-spend CSV exports (Google, Meta, TikTok) and repo
 - Money is integer cents in `*_cents` columns; euros appear only in API output.
 - `campaign_daily_stats.date` stays an uncast `Y-m-d` string (the model says why).
 - Imports stay idempotent: every write is an upsert on a unique key, so a re-run or a retried chunk converges on the file's values.
+- Report numbers come from SQL aggregates (`App\Reports\SpendReport`). CPA and ROAS are ratios of totals, never averages of ratios, and NULL when undefined.
 
 ## Without Docker
 

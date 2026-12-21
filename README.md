@@ -145,3 +145,66 @@ The import's status (`pending`, `processing`, `completed` or `failed`), its row 
   }
 }
 ```
+
+### Reports
+
+All three report endpoints take `from` and `to` (inclusive, `YYYY-MM-DD`) and an optional `channel` (`google`, `meta` or `tiktok`). Amounts are in euros.
+
+- **CPA** (cost per acquisition) = spend ÷ conversions.
+- **ROAS** (return on ad spend) = revenue ÷ spend.
+
+Both are ratios of the period's totals, computed by the database with the sums. Averaging daily ratios instead would give a €5 day the same weight as a €5,000 one. A ratio that is undefined (no conversions, no spend) is `null`. Invalid parameters get a `422` with Laravel's usual `errors` object.
+
+#### `GET /api/reports/channels`
+
+```bash
+curl 'http://localhost/api/reports/channels?from=2026-11-01&to=2026-11-02'
+```
+
+```json
+{
+  "data": [
+    { "channel": "google", "spend": 400, "conversions": 6, "revenue": 800, "cpa": 66.67, "roas": 2 },
+    { "channel": "meta", "spend": 50, "conversions": 5, "revenue": 400, "cpa": 10, "roas": 8 },
+    { "channel": "tiktok", "spend": 80, "conversions": 0, "revenue": 0, "cpa": null, "roas": 0 }
+  ],
+  "meta": {
+    "from": "2026-11-01",
+    "to": "2026-11-02",
+    "channel": null,
+    "currency": "EUR",
+    "totals": { "spend": 530, "conversions": 11, "revenue": 1200, "cpa": 48.18, "roas": 2.26 }
+  }
+}
+```
+
+#### `GET /api/reports/daily`
+
+One row per day with data, oldest first, e.g. `{ "date": "2026-11-01", "spend": 150, "conversions": 9, "revenue": 900, "cpa": 16.67, "roas": 6 }`. Add `channel` to follow a single channel.
+
+#### `GET /api/reports/campaigns`
+
+Campaigns ranked by `sort`: `spend`, `conversions`, `revenue`, `cpa` or `roas`, prefixed with `-` for descending (default `-spend`). Campaigns without a CPA or ROAS come last in either direction. Paginated with `page` and `per_page` (1 to 100, default 25).
+
+```bash
+curl 'http://localhost/api/reports/campaigns?from=2026-11-01&to=2026-11-02&sort=-roas&per_page=1'
+```
+
+```json
+{
+  "data": [
+    { "id": 2, "channel": "meta", "external_id": "m-1", "name": "Retargeting DE", "spend": 50, "conversions": 5, "revenue": 400, "cpa": 10, "roas": 8 }
+  ],
+  "meta": {
+    "from": "2026-11-01",
+    "to": "2026-11-02",
+    "channel": null,
+    "currency": "EUR",
+    "sort": "-roas",
+    "page": 1,
+    "per_page": 1,
+    "total": 3,
+    "last_page": 3
+  }
+}
+```
