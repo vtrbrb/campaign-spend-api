@@ -42,3 +42,19 @@ Each index exists for a specific write or query:
 - **`campaign_daily_stats (date)`.** Date-range reports across all campaigns.
 
 Money is stored as integer cents, so sums are exact on every database.
+
+## CSV format
+
+One row per campaign per day. Column order doesn't matter and extra columns are ignored.
+
+| Column | Example | Rule |
+| --- | --- | --- |
+| `date` | `2026-11-03` | `YYYY-MM-DD` |
+| `channel` | `meta` | `google`, `meta` or `tiktok`, any case |
+| `campaign_id` | `120210` | the platform's campaign id, up to 64 characters |
+| `campaign_name` | `DE - Winter Sale - Prospecting` | up to 255 characters |
+| `spend` | `1250.40` | euros, dot as decimal separator, at most two decimals |
+| `conversions` | `31` | whole number |
+| `revenue` | `4890.10` | euros, same format as `spend` |
+
+Files are UTF-8, comma-separated, quoted the RFC 4180 way. Excel's byte order mark and Windows line endings are fine. A row that breaks a rule is reported with its row number (the header is row 1, as in a spreadsheet) and the reason.
